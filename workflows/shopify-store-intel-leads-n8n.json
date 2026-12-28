@@ -1,0 +1,281 @@
+{
+  "name": "Shopify Store Intel -> High-Intent Cold Email Leads (Meta Pixel + No Klaviyo + MX Verified)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b1f2c3d4-0001-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "TargetDomains",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "b1f2c3d4-0002-4000-8000-000000000002",
+      "name": "Google Sheets - Read Store Domains",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 300],
+      "notes": "Sheet should have a column named 'domain' (e.g. allbirds.com, brooklinen.com)."
+    },
+    {
+      "parameters": {
+        "jsCode": "const domains = items\n  .map((item) => String(item.json.domain || item.json.url || '').trim())\n  .filter(Boolean);\n\nconst uniqueDomains = [...new Set(domains)];\n\nreturn [\n  {\n    json: {\n      storeUrls: uniqueDomains,\n      skipDeadOrLockedStores: true,\n      extractContacts: true,\n      verifyEmailMx: true,\n      generateOutreachHook: true,\n      maxConcurrency: 10,\n      minProductCount: 1,\n    },\n  },\n];"
+      },
+      "id": "b1f2c3d4-0003-4000-8000-000000000003",
+      "name": "Code - Build Actor Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/rolfwater~shopify-store-intel-leads/run-sync-get-dataset-items",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $env.APIFY_API_TOKEN }}"
+            },
+            {
+              "name": "memory",
+              "value": "512"
+            },
+            {
+              "name": "timeout",
+              "value": "180"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b1f2c3d4-0004-4000-8000-000000000004",
+      "name": "Apify - Run Shopify Store Intel Actor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 300],
+      "notes": "Pre-bound to rolfwater/shopify-store-intel-leads (https://apify.com/rolfwater/shopify-store-intel-leads). Set APIFY_API_TOKEN in n8n env vars."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-meta-pixel",
+              "leftValue": "={{ Array.isArray($json.adPixelAnalyticsApps) && $json.adPixelAnalyticsApps.includes('Meta Pixel') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            },
+            {
+              "id": "cond-no-klaviyo",
+              "leftValue": "={{ !Array.isArray($json.emailSmsApps) || !$json.emailSmsApps.includes('Klaviyo') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            },
+            {
+              "id": "cond-mx-verified",
+              "leftValue": "={{ $json.hasMxVerifiedEmail === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1f2c3d4-0005-4000-8000-000000000005",
+      "name": "IF - Meta Pixel + No Klaviyo + MX Verified",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1180, 300],
+      "notes": "High-intent retention agency filter: actively spending on Meta Ads, no Klaviyo detected, and real DNS MX-verified email found."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "QualifiedLeads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "domain": "={{ $json.domain }}",
+            "storeTitle": "={{ $json.storeTitle }}",
+            "platform": "={{ $json.platform }}",
+            "productCountSampled": "={{ $json.productCountSampled }}",
+            "currency": "={{ $json.currency }}",
+            "avgPrice": "={{ $json.avgPrice }}",
+            "primaryEmail": "={{ $json.primaryEmail }}",
+            "mxVerifiedEmails": "={{ ($json.mxVerifiedEmails || []).join(', ') }}",
+            "adPixelAnalyticsApps": "={{ ($json.adPixelAnalyticsApps || []).join(', ') }}",
+            "emailSmsApps": "={{ ($json.emailSmsApps || []).join(', ') }}",
+            "missingStackOpportunities": "={{ ($json.missingStackOpportunities || []).join(' | ') }}",
+            "outreachHook": "={{ $json.outreachHook }}",
+            "socialInstagram": "={{ $json.socialInstagram }}",
+            "scrapedAt": "={{ $json.scrapedAt }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "b1f2c3d4-0006-4000-8000-000000000006",
+      "name": "Google Sheets - Save Qualified Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1460, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.instantly.ai/api/v2/leads",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.COLD_EMAIL_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campaign: $env.COLD_EMAIL_CAMPAIGN_ID, email: $json.primaryEmail, company_name: $json.storeTitle || $json.domain, website: $json.storeUrl, custom_variables: { platform: $json.platform, avg_price: String($json.avgPrice || ''), detected_pixels: ($json.adPixelAnalyticsApps || []).join(', '), outreach_hook: $json.outreachHook || '' } }) }}",
+        "options": {}
+      },
+      "id": "b1f2c3d4-0007-4000-8000-000000000007",
+      "name": "Cold Email Sequencer - Add Lead with Hook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1460, 420],
+      "notes": "Works with Instantly v2 API (or swap URL/body for Smartlead, Lemlist, or HubSpot)."
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Read Store Domains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Read Store Domains": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Actor Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Actor Input": {
+      "main": [
+        [
+          {
+            "node": "Apify - Run Shopify Store Intel Actor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify - Run Shopify Store Intel Actor": {
+      "main": [
+        [
+          {
+            "node": "IF - Meta Pixel + No Klaviyo + MX Verified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Meta Pixel + No Klaviyo + MX Verified": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Save Qualified Leads",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Cold Email Sequencer - Add Lead with Hook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}

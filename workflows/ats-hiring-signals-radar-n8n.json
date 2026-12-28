@@ -1,1 +1,209 @@
-
+{
+  "name": "Daily ATS Hiring Signals Radar -> Slack & Google Sheets (Delta Only-New)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-trigger",
+      "name": "Weekday 08:00 Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/rolfwater~ats-hiring-signals-radar/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "512"
+            },
+            {
+              "name": "maxTotalChargeUsd",
+              "value": "1.00"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"companies\": [\n    \"stripe\",\n    \"figma\",\n    \"https://jobs.lever.co/palantir\",\n    \"https://jobs.ashbyhq.com/linear\",\n    \"ramp\"\n  ],\n  \"platforms\": [\"greenhouse\", \"lever\", \"ashby\"],\n  \"titleKeywords\": [\"AI\", \"RevOps\", \"Sales\", \"Data\", \"Security\"],\n  \"locationFilter\": [],\n  \"onlyNewJobs\": true,\n  \"extractTechSignals\": true,\n  \"maxJobsPerCompany\": 50\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "node-apify-ats-radar",
+      "name": "Run ATS Hiring Signals Radar (Delta Only-New)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300],
+      "notes": "Pre-bound to rolfwater/ats-hiring-signals-radar (https://apify.com/rolfwater/ats-hiring-signals-radar). Set HTTP Header Auth credential: Header Name = Authorization, Value = Bearer <YOUR_APIFY_TOKEN>."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "cond-is-new",
+              "leftValue": "={{ $json.isNewSinceLastRun }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-high-intent-signal",
+              "leftValue": "={{ ($json.hiringSignals || []).join(',') }}",
+              "rightValue": "(ai_initiative|revenue_expansion|first_or_founding_role|leadership_hire)",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-filter-high-intent",
+      "name": "Filter High-Intent AI / RevOps New Roles",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [760, 300]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#b2b-hiring-signals",
+          "mode": "name"
+        },
+        "text": "=:radar: *New High-Intent Hiring Signal* — `{{ $json.companySlug }}` ({{ $json.atsPlatform }})\n*Role:* {{ $json.title }} ({{ $json.location || 'Unspecified' }}{{ $json.isRemote ? ' · Remote' : '' }})\n*Signals:* {{ ($json.hiringSignals || []).join(', ') }}\n*Tech Stack:* {{ ($json.mentionedTechStack || []).slice(0, 8).join(', ') || 'None mentioned' }}\n*Likely Buyers:* {{ ($json.likelyBuyerTitles || []).join(', ') }}\n*Salary:* {{ $json.salaryRangeRaw || 'Not listed' }}\n*Apply / JD:* {{ $json.jobUrl }}",
+        "otherOptions": {}
+      },
+      "id": "node-slack-alert",
+      "name": "Send Slack Outbound Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1040, 180]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "HiringSignals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "DetectedAt": "={{ $now.toISO() }}",
+            "Company": "={{ $json.companySlug }}",
+            "ATS": "={{ $json.atsPlatform }}",
+            "JobId": "={{ $json.jobId }}",
+            "Title": "={{ $json.title }}",
+            "Department": "={{ $json.department || '' }}",
+            "Location": "={{ $json.location || '' }}",
+            "IsRemote": "={{ $json.isRemote }}",
+            "HiringSignals": "={{ ($json.hiringSignals || []).join(', ') }}",
+            "TechStack": "={{ ($json.mentionedTechStack || []).join(', ') }}",
+            "LikelyBuyers": "={{ ($json.likelyBuyerTitles || []).join(', ') }}",
+            "Salary": "={{ $json.salaryRangeRaw || '' }}",
+            "JobUrl": "={{ $json.jobUrl }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-google-sheets",
+      "name": "Append Signal to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1040, 420]
+    }
+  ],
+  "connections": {
+    "Weekday 08:00 Trigger": {
+      "main": [
+        [
+          {
+            "node": "Run ATS Hiring Signals Radar (Delta Only-New)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run ATS Hiring Signals Radar (Delta Only-New)": {
+      "main": [
+        [
+          {
+            "node": "Filter High-Intent AI / RevOps New Roles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter High-Intent AI / RevOps New Roles": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Outbound Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append Signal to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "Apify"
+    },
+    {
+      "name": "B2B Outbound"
+    },
+    {
+      "name": "Hiring Signals"
+    }
+  ]
+}
